@@ -1,0 +1,12 @@
+# Ignore Python virtual environment
+venv
+
+# Ignore images
+*.png
+*.svg
+*.jpg
+*.jpeg
+
+# Ignore output
+*.csv
+.rapid.txt
