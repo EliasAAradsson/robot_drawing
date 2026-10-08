@@ -8,6 +8,8 @@ Image -> [extractor] -> Paths -> simplify -> order & join -> resample -> mm -> C
 
 ## Install
 
+Preferably in a Python virtual environment:
+
 ```bash
 pip install opencv-python numpy matplotlib scikit-image
 ```
