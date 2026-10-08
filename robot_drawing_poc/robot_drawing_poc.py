@@ -14,7 +14,7 @@ shared. To add a new extraction method, write `extract_xxx(gray, args) -> Paths`
 and register it in EXTRACTORS.
 
 Extractors:
-    contour   outlines of filled black/white shapes (the original behaviour)
+    contour   outlines of filled black/white shapes (the default behaviour)
     centerline  single line down the middle of thin strokes (line drawings)
     portrait  tone-aware line extraction (DoG edges) + optional hatching
 
@@ -263,9 +263,6 @@ def simplify_path(points, epsilon):
     if len(points) < 3 or epsilon <= 0:
         return points
 
-    # A path whose last point equals its first is a closed loop. approxPolyDP in
-    # open mode mishandles identical endpoints (it drops the closing segment),
-    # so simplify it as a closed polygon and re-append the start point.
     if len(points) > 3 and np.allclose(points[0], points[-1]):
         contour = points[:-1].astype(np.float32).reshape((-1, 1, 2))
         simp = cv2.approxPolyDP(contour, epsilon, closed=True)[:, 0, :].astype(float)
@@ -363,8 +360,7 @@ def process(args):
 
     simplified = [simplify_path(p, args.epsilon) for p in raw_paths]
     ordered = order_and_join(simplified, args.join_tol)
-    # Length filter AFTER joining: skeleton tracing makes many tiny fragments
-    # that only become meaningful strokes once re-linked.
+    
     if args.mode != "contour":
         ordered = [p for p in ordered if path_length(p) >= args.min_length]
 
@@ -436,7 +432,7 @@ def plot_result(gray, paths, width_mm, output_png=None, show=False, show_points=
     ax_r = fig.add_subplot(gs[0, 1], sharex=ax_l, sharey=ax_l)  # zoom/pan linked
     cax = fig.add_subplot(gs[0, 2])
 
-    # --- left: overlay on source -------------------------------------------
+    # left: overlay on source
     ax_l.imshow(gray, cmap="gray", extent=extent, origin="upper", alpha=0.45)
     for path in paths:
         ax_l.plot(path[:, 0], path[:, 1], "-", linewidth=1.0, color="tab:red")
@@ -444,7 +440,7 @@ def plot_result(gray, paths, width_mm, output_png=None, show=False, show_points=
             ax_l.plot(path[:, 0], path[:, 1], ".", markersize=2.5, color="black")
     ax_l.set_title("Overlay: generated points on source image")
 
-    # --- right: robot motion -----------------------------------------------
+    # right: robot motion
     cmap = plt.get_cmap("viridis")
     ms = 5 if n <= 40 else (3 if n <= 150 else 1.8)  # smaller markers for dense drawings
     for i, path in enumerate(paths):
