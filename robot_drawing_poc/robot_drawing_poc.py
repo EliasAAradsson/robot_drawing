@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Robot Drawing PoC (v2: simple shapes + portraits)
+Robot Drawing PoC
 -------------------------------------------------
 Image -> [extractor] -> Paths -> simplify -> order -> resample -> mm -> CSV/RAPID/SVG
 
