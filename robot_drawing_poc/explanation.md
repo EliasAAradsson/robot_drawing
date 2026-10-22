@@ -56,3 +56,99 @@ Note that this happens in pixel space, which is why `--spacing` is in px.
 The CSV, JSON and RAPID writers just dump coordinates. The RAPID file is only commented coordinate lists, since real `MoveL` commands need robot-specific tool and work-object data. The SVG writer flips Y back so it looks right in a viewer. The preview plot has two panels with shared axes: an overlay on the source image, and the robot's view, with strokes coloured by drawing order and the pen-up travel moves drawn as dashed red lines.
 
 One thing to watch: `save_csv` writes `pen_down=True` for every point, so pen-up moves are implicit. Whatever consumes the files has to infer them from path boundaries, which is the gap between the last point of one path and the first of the next.
+
+## What actually is the paths type. Looks weird?
+
+Clarifying what the Paths type actually represents.
+
+It looks weird because it isn’t really a type in the code. Paths appears only in the docstring comment at the top. There is no Paths = ... line anywhere, so Python never sees it. It’s a convention the author uses to describe what every extractor returns and every later stage expects.
+
+Concretely, it’s a plain Python list of NumPy arrays, where each array has shape (N, 2):
+python
+
+```python
+paths = [
+    np.array([[10.0, 20.0],
+              [11.0, 22.0],
+              [13.0, 25.0]]),      # stroke 0: 3 points
+
+    np.array([[100.0, 40.0],
+              [105.0, 40.0]]),     # stroke 1: 2 points (a straight segment)
+]
+```
+
+Each array is one stroke. The robot puts the pen down at the first row, follows the rows in order, and lifts at the last row.
+Each row is [x, y]. The first column is x and the second is y, in pixel coordinates with x to the right and y down (image convention). They only become millimetres, with y up, in pixel_to_mm at the very end.
+Pen-up moves aren’t stored. They are implied by the gap between the end of paths[i] and the start of paths[i+1]. That’s why plot_result draws the dashed red lines between those two points, and why order_and_join cares so much about which stroke comes next.
+Arrays can have different lengths. That’s why it’s a list of arrays rather than one big 3D array.
+Closed shapes (contour mode) are just strokes whose last row repeats the first row. Nothing marks them as special except that simplify_path checks for that.
+
+You can see the shape being produced in the extractors. extract_contour builds pts with c[:, 0, :].astype(float), which reshapes OpenCV’s awkward (N, 1, 2) contour format into (N, 2). trace_skeleton ends with np.array([(x, y) for y, x in p]), which swaps the (row, col) order of the pixel set into (x, y). hatch_dark_regions makes (2, 2) arrays, one segment each.
+
+If you want it to be a real, checkable type, you could add this near the top:
+
+```python
+
+from typing import List
+import numpy.typing as npt
+
+Paths = List[npt.NDArray[np.float64]]  # each array shape (N, 2)
+```
+
+Python won’t enforce the (N, 2) shape at runtime, but it would make the function signatures self-documenting (def simplify_path(...) -> ..., def extract_contour(gray, args) -> Paths) and let editors and type checkers help.
+
+## What does this do then?: from pathlib import Path
+
+That’s unrelated to the Paths convention, and the similar names are a coincidence. pathlib.Path is a standard-library class for working with file system paths (like "output/drawing.csv"), whereas Paths in the docstring means drawing strokes.
+
+In this script it’s used in exactly one place, main():
+python
+
+```python
+csv_file = Path(args.prefix + ".csv")
+rapid_file = Path(args.prefix + ".rapid.txt")
+svg_file = Path(args.prefix + ".svg")
+preview_file = Path(args.prefix + "_preview.png")
+json_file = Path(args.prefix + ".json")
+```
+
+Each line takes a string like "robot_drawing.csv" and wraps it in a Path object, which is then passed to the save functions and printed at the end.
+
+Honestly, it isn’t doing much here. The save functions would work identically with plain strings, since open() accepts both. A Path object gives you conveniences like .exists(), .parent, .suffix, .with_suffix(".svg"), and the / operator for joining (Path("out") / "drawing.csv"), but the script doesn’t use any of them. Those five lines are the only use.
+
+It would earn its place if you tidied this up, for example:
+
+```python
+out = Path(args.prefix)
+csv_file = out.with_suffix(".csv")
+```
+
+Or if you added an --output-dir option and used Path(output_dir) / "drawing.csv", plus mkdir(exist_ok=True) to create the folder. As written, it’s a habit more than a necessity.
+
+## What is scikit-image used for?
+
+Explaining fallback logic for an image-skeletonization library choice.
+Explaining fallback logic for an image-skeletonization library choice.
+
+In this script it has exactly one job: a fallback for skeletonizing, the step that thins thick strokes down to 1 px centerlines.
+
+```python
+def skeletonize(mask):
+    try:
+        return cv2.ximgproc.thinning(mask) > 0  # needs opencv-contrib
+    except AttributeError:
+        from skimage.morphology import skeletonize as sk
+        return sk(mask > 0)
+```
+
+The preferred route is OpenCV’s cv2.ximgproc.thinning. That function lives in the “extra modules” package, opencv-contrib-python, and isn’t in the standard opencv-python package. If you only have the standard one, cv2.ximgproc doesn’t exist, and accessing it raises AttributeError. The except catches that and uses scikit-image’s skeletonize instead, which does the same job (bool mask in, 1 px wide bool skeleton out).
+
+The import sits inside the except block, so scikit-image is only loaded if it’s actually needed. That’s also why it’s listed in the docstring’s pip install line: so the fallback always works.
+
+Some practical consequences:
+
+It only matters for centerline and portrait modes. contour mode never calls skeletonize.
+If you install opencv-contrib-python instead of opencv-python, scikit-image becomes unnecessary. Don’t install both OpenCV packages together, as they conflict.
+The two skeletonizers use different algorithms, so they can produce slightly different skeletons from the same mask. The results from the two setups aren’t guaranteed to be identical.
+
+scikit-image is a general image-processing library (filters, morphology, segmentation, feature detection), but this script uses none of that beyond this one function.
